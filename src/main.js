@@ -856,7 +856,9 @@ VIEWS.account = () => {
 const TRASH_KINDS = { member: 'Member', project: 'Project', task: 'Task', event: 'Event', folder: 'Folder', file: 'File' };
 function trashPanel() {
   if (S.trash === undefined) { S.trash = 'loading'; db.loadTrash().then(t => { S.trash = t; render(); }); }
-  if (S.trash === null) return ''; // the database update for it hasn't been run yet
+  if (S.trash?.error) return `<section class="panel" id="recently-deleted"><h2>Recently deleted</h2>
+    <p class="note warn">Recently deleted couldn’t be loaded, so deletes can’t be undone yet. The database said: ${esc(S.trash.error)}</p>
+    <p class="note">If this mentions the “schema cache”, run <code>notify pgrst, 'reload schema';</code> in the Supabase SQL editor, then reload this page.</p></section>`;
   const list = Array.isArray(S.trash) ? S.trash : [];
   const left = x => Math.max(1, 30 - Math.floor((Date.now() - Date.parse(x.deleted_at)) / 86400000));
   return `<section class="panel" id="recently-deleted"><h2>Recently deleted</h2>

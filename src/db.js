@@ -130,13 +130,14 @@ async function trashDelete(kind, ids, table) {
   const { data, error } = await sb.rpc('trash_delete', { p_kind: kind, p_ids: ids });
   if (!error) return data;
   if (error.code !== 'PGRST202') throw error;
+  console.warn('Recently deleted isn’t available, so this was deleted outright:', error.message);
   must(await sb.from(table).delete().in('id', ids));
   return null;
 }
 export const deleteMember = id => trashDelete('member', [id], 'members');
 export async function loadTrash() {
   const { data, error } = await sb.from('trash').select('id, kind, label, deleted_at, deleted_by').order('deleted_at', { ascending: false }).limit(200);
-  if (error) return null; // not set up yet
+  if (error) { console.warn('Recently deleted:', error); return { error: `${error.message}${error.code ? ` (${error.code})` : ''}` }; }
   return data;
 }
 export const restoreTrash = id => sb.rpc('trash_restore', { p_id: id }).then(must);

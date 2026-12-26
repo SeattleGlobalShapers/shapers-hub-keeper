@@ -1737,6 +1737,8 @@ const A = {
   viewEvent: d => viewEvent(d.id),
   editEvent: d => { dlg.close(); eventForm(d.id); },
   undo: d => restoreItem(d.id),
+  reloadApp: () => location.reload(),
+  laterUpdate: () => $('#update')?.remove(), // asked again at the next check
   exportHub: d => exportHub(d.first),
   backupNow: async () => {
     toast('Backing up…');
@@ -2113,6 +2115,26 @@ async function emailLink() {
   if (error) { location.hash = 'login'; return setTimeout(() => toast('That link has expired or was already used. Sign in, or ask for a new link.'), 300); }
   if (type === 'recovery') S.phase = 'recovery';
   else setTimeout(() => toast('Email confirmed'), 300);
+}
+
+/* ---------- A newer version of Hubkeeper is live ----------
+   The app runs in the open tab, so after an update a tab can keep running the old version. Every 10
+   minutes, and when someone comes back to the tab, check which version the site serves now; if it's
+   newer, offer a Reload (never automatic, so nothing being typed is lost). */
+const BUILD = [...document.querySelectorAll('script[type=module][src]')].map(x => new URL(x.src).pathname).find(p => p.startsWith('/assets/'));
+async function checkVersion() {
+  if (!BUILD || $('#update')) return;
+  try {
+    const html = await (await fetch('/?v=' + Date.now(), { cache: 'no-store' })).text();
+    const live = (html.match(/\/assets\/[^"']+\.js/) || [])[0];
+    if (!live || live === BUILD) return;
+    document.body.insertAdjacentHTML('beforeend', `<div id="update" role="status"><span>A new version of Hubkeeper is available.</span>
+      <button type="button" class="btn sm" data-act="reloadApp">Reload</button><button type="button" class="icon" data-act="laterUpdate" aria-label="Not now">×</button></div>`);
+  } catch { /* offline: try again later */ }
+}
+if (BUILD) {
+  setInterval(checkVersion, 10 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 }
 
 S = fresh();

@@ -425,3 +425,33 @@ body.dropping #main{outline:3px dashed var(--accent);outline-offset:-8px}
 /* "A new version is available" */
 #update{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 16px;box-shadow:0 10px 30px rgba(15,27,77,.18);font-size:15px;max-width:calc(100vw - 24px)}
 #update .btn{padding:6px 14px;font-size:14px}
+/* Search across the app (in the header) */
+.gsearch{position:relative;flex:0 1 380px;min-width:0}
+.gsfield{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--card);height:40px}
+.gsfield:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.gsfield svg{width:18px;height:18px;color:var(--mute);flex:none}
+.gsfield input{border:0;background:none;padding:0;height:100%;flex:1;min-width:0;box-shadow:none;outline:none;font-size:15px}
+.gsfield input::-webkit-search-cancel-button{display:none}
+.gsfield kbd{font:12px/1 inherit;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:3px 6px;white-space:nowrap}
+.gsfield:focus-within kbd{display:none}
+.gsopen{display:none}
+.gres{position:absolute;right:0;top:calc(100% + 6px);width:min(520px,calc(100vw - 24px));max-height:min(70vh,560px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(15,27,77,.18);padding:6px;z-index:30}
+.gsgroup>b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);padding:10px 10px 4px}
+.gsitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:7px 10px;border-radius:8px;cursor:pointer}
+.gsitem:hover,.gsitem.on{background:var(--pale)}
+.gsitem .gst{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gsitem small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gsitem .grow{min-width:0}
+.gsitem .av{width:30px;height:30px;font-size:11px;flex:none}
+.gsicon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--pale);color:var(--accent);flex:none}
+.gsicon svg{width:16px;height:16px}
+.gsnone{padding:14px;color:var(--mute);margin:0}.gsmore{padding:6px 10px 8px;margin:0}
+.flash{animation:flash 2.6s ease-out}
+@keyframes flash{0%,30%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
+@media (max-width:760px){
+  .gsearch{flex:none}.gsfield,.gsearch .gres{display:none}.gsopen{display:grid}
+  #top.searching .pt,#top.searching .backbtn,#top.searching .menu,#top.searching .modebtn{display:none}
+  #top.searching > .grow{display:none}
+  #top.searching .gsearch{flex:1}#top.searching .gsfield{display:flex}#top.searching .gsopen{display:none}
+  #top.searching .gres:not([hidden]){display:block;position:fixed;left:12px;right:12px;top:64px;width:auto}
+}

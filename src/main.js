@@ -67,6 +67,7 @@ const ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevron: '<path d="M6 9l6 6 6-6"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
   trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
@@ -352,12 +353,15 @@ function render() {
   const r = S.ui.route, base = r.split('-')[0];
   if (S.auth) {
     $('#side').innerHTML = side();
-    $('#top').innerHTML = `<button class="icon menu" data-act="menu" aria-label="Open menu">${svg('menu')}</button>${base !== (S.lead ? 'projects' : 'home') ? `<button class="backbtn" data-act="back" aria-label="Go back">${svg('left')}<span>Back</span></button>` : ''}<h1 class="pt">${TITLES[base] || 'Home'}</h1><span class="grow"></span><button class="icon modebtn" data-act="mode" aria-label="${isDark() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDark() ? 'Light mode' : 'Dark mode'}">${svg(isDark() ? 'sun' : 'moon')}</button>`;
+    $('#top').innerHTML = `<button class="icon menu" data-act="menu" aria-label="Open menu">${svg('menu')}</button>${base !== (S.lead ? 'projects' : 'home') ? `<button class="backbtn" data-act="back" aria-label="Go back">${svg('left')}<span>Back</span></button>` : ''}<h1 class="pt">${TITLES[base] || 'Home'}</h1><span class="grow"></span>${H() || S.lead ? '<span class="gslot"></span>' : ''}<button class="icon modebtn" data-act="mode" aria-label="${isDark() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDark() ? 'Light mode' : 'Dark mode'}">${svg(isDark() ? 'sun' : 'moon')}</button>`;
   }
   const v = VIEWS[base] || VIEWS.home;
   $('#main').innerHTML = v(r.slice(base.length + 1));
   if (keep) { const el = document.getElementById(keep[0]); if (el) { el.focus(); try { el.setSelectionRange(keep[1], keep[1]); } catch { } } }
   const feed = $('.feed'); if (feed) feed.scrollTop = feed.scrollHeight;
+  if (S.auth) mountSearch();
+  if (S.ui.flash) { const el = document.getElementById(`file-${S.ui.flash}`) || document.getElementById(`task-${S.ui.flash}`); S.ui.flash = '';
+    if (el) { el.scrollIntoView({ block: 'center' }); setTimeout(() => el.classList.remove('flash'), 2600); } }
   if (!S.auth && $('[data-gsi]')) mountGoogle(); // sign in, register and the lead sign-up page
 }
 function toast(msg, undo) {
@@ -726,7 +730,7 @@ VIEWS.project = id => {
   <div class="cols">
     <section class="panel" style="grid-column:span 2;min-width:min(100%,300px)"><h2>Tasks <small class="mute">${d} of ${n} done</small></h2>
       <div class="track" style="margin-bottom:14px"><i style="width:${n ? d / n * 100 : 0}%"></i></div>
-      ${p.tasks.map(t => `<div class="task${t.done ? ' done' : ''}"><input type="checkbox" id="t-${t.id}" data-change="task" data-p="${id}" data-t="${t.id}"${t.done ? ' checked' : ''}${ro} aria-label="Done: ${esc(t.title)}">
+      ${p.tasks.map(t => `<div class="task${t.done ? ' done' : ''}${S.ui.flash === t.id ? ' flash' : ''}" id="task-${t.id}"><input type="checkbox" id="t-${t.id}" data-change="task" data-p="${id}" data-t="${t.id}"${t.done ? ' checked' : ''}${ro} aria-label="Done: ${esc(t.title)}">
         <${can ? `button class="t taskbtn" data-act="taskForm" data-p="${id}" data-t="${t.id}"` : 'div class="t taskbtn"'}><b>${esc(t.title)}</b>${t.details ? `<span class="tdet">${esc(t.details)}</span>` : ''}<small class="mute">${esc(assigned(t))}${t.due ? ' · due ' + fmt(t.due, { day: 'numeric', month: 'short' }) : ''}</small></${can ? 'button' : 'div'}>
         ${can ? `<button class="icon" data-act="delTask" data-p="${id}" data-t="${t.id}" aria-label="Delete task ${esc(t.title)}">${svg('trash')}</button>` : ''}</div>`).join('') || '<p class="mute">No tasks yet.</p>'}
       ${can ? `<div class="bar" style="margin:14px 0 0"><button class="btn" data-act="taskForm" data-p="${id}">${svg('plus')}Add task</button><span class="note">Click a task to see or edit its details.</span></div>` : ''}</section>
@@ -774,7 +778,7 @@ VIEWS.documents = () => {
     <button class="btn ghost sm" data-act="folderRename" data-id="${f}">${svg('edit')}Rename folder</button>${curProj ? '' : `<button class="btn ghost sm danger" data-act="folderDelete" data-id="${f}">${svg('trash')}Delete folder</button>`}</div>`
     : cur && S.lead && !myFolder(cur) ? '<p class="note foldbar">You can open the files in this folder. Only the hub’s leadership can change it.</p>' : ''}
   <div class="tablewrap"><table class="stack"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Added</th><th><span class="mute">Actions</span></th></tr></thead><tbody>
-  ${list.map(x => `<tr><td><span class="who"><span class="ftype">${esc(x.name.split('.').pop().slice(0, 4))}</span><button class="linkbtn" data-act="openFile" data-id="${x.id}" title="Open"><b>${esc(x.name)}</b></button></span></td><td>${esc(x.folder.name)}</td><td>${size(x.size)}</td><td>${fmt(x.date)}</td>
+  ${list.map(x => `<tr id="file-${x.id}"${S.ui.flash === x.id ? ' class="flash"' : ''}><td><span class="who"><span class="ftype">${esc(x.name.split('.').pop().slice(0, 4))}</span><button class="linkbtn" data-act="openFile" data-id="${x.id}" title="Open"><b>${esc(x.name)}</b></button></span></td><td>${esc(x.folder.name)}</td><td>${size(x.size)}</td><td>${fmt(x.date)}</td>
     <td><span class="acts"><button class="icon" data-act="openFile" data-dl="1" data-id="${x.id}" aria-label="Download ${esc(x.name)}" title="Download">${svg('download')}</button>${myFolder(x.folder) ? `<button class="icon" data-act="fileForm" data-id="${x.id}" aria-label="Rename or move ${esc(x.name)}" title="Rename or move">${svg('edit')}</button><button class="icon" data-act="delFile" data-f="${x.folder.id}" data-id="${x.id}" aria-label="Delete ${esc(x.name)}" title="Delete">${svg('trash')}</button>` : ''}</span></td></tr>`).join('') || `<tr><td colspan="5" class="empty">${f === 'all' ? 'No files yet. Use Upload files, or drop files here.' : 'This folder is empty. Drop files here to upload them.'}</td></tr>`}
   </tbody></table></div>
   <p class="note" style="margin-top:12px">Files up to 50 MB each. Only your hub can open them; links to a file work for a few minutes, so share the file itself rather than the link.</p>`;
@@ -1257,6 +1261,81 @@ async function openShared(tok) {
   } catch (err) { openedShare = ''; $('#fileh').textContent = 'Can’t open this file'; $('#fileinfo').textContent = err.message; }
 }
 
+/* ---------- Search across the app ----------
+   Everything the hub can see is already loaded, so results come straight from it as you type: members,
+   projects, tasks, events, files, messages and pages. Built once and moved back into the header after
+   each redraw, so what's typed survives. */
+const searchBox = (() => {
+  const d = document.createElement('div'); d.className = 'gsearch';
+  d.innerHTML = `<button type="button" class="icon gsopen" data-act="searchOpen" aria-label="Search">${svg('search')}</button>
+    <span class="gsfield">${svg('search')}<input id="gq" type="search" role="combobox" aria-expanded="false" aria-controls="gres" aria-autocomplete="list" autocomplete="off"
+      placeholder="Search" aria-label="Search members, projects, tasks, events, files and messages"><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></span>
+    <div class="gres" id="gres" role="listbox" aria-label="Search results" hidden></div>`;
+  return d;
+})();
+let gActive = 0, gList = [];
+function mountSearch() {
+  const slot = $('#top .gslot'); if (!slot) return;
+  const q = searchBox.querySelector('#gq'), had = document.activeElement === q, at = [q.selectionStart, q.selectionEnd];
+  slot.replaceWith(searchBox);
+  if (had) { q.focus(); try { q.setSelectionRange(...at); } catch { } }
+}
+function openSearch() { $('#top').classList.add('searching'); const q = $('#gq'); q.focus(); q.select(); if (q.value.trim()) searchResults(); }
+function closeSearch() {
+  const box = $('#gres'); if (!box || box.hidden && !$('#top').classList.contains('searching')) return;
+  box.hidden = true; $('#gq').setAttribute('aria-expanded', 'false'); if (!$('#gq').value) $('#top').classList.remove('searching');
+}
+const SEARCH_PAGES = () => (S.lead ? NAV.filter(([k]) => LEAD_PAGES.includes(k)) : NAV).map(([k, l]) => ({ k, l }));
+function searchItems(q) {
+  const words = plain(q).split(/\s+/).filter(Boolean);
+  const hit = (...f) => { const t = plain(f.filter(Boolean).join(' ')); return words.every(w => t.includes(w)); };
+  const first = t => plain(t).startsWith(words[0]) ? 0 : 1; // names that start with what's typed come first
+  const by = (list, nameOf) => list.sort((a, b) => first(nameOf(a)) - first(nameOf(b)) || nameOf(a).localeCompare(nameOf(b)));
+  const groups = [
+    ['Pages', SEARCH_PAGES().filter(p => hit(p.l)).map(p => ({ icon: p.k, title: p.l, sub: 'Page', go: () => goto(p.k) }))],
+    ['Members', by(S.members.filter(m => hit(m.name, m.email, m.role, m.focus, m.location, m.phone)), m => m.name)
+      .map(m => ({ av: m.name, title: m.name, sub: [m.role, m.status, m.email].filter(Boolean).join(' · '), go: () => goto('member-' + m.id) }))],
+    ['Projects', by(S.projects.filter(p => hit(p.name, p.desc)), p => p.name)
+      .map(p => ({ icon: 'projects', title: p.name, sub: `Project · ${p.status}${p.lead ? ' · led by ' + name(p.lead) : ''}`, go: () => goto('project-' + p.id) }))],
+    ['Tasks', by(S.projects.flatMap(p => p.tasks.filter(t => hit(t.title, t.details)).map(t => ({ t, p }))), x => x.t.title)
+      .map(({ t, p }) => ({ icon: 'check', title: t.title, sub: `${t.done ? 'Done · ' : ''}Task in ${p.name}${t.due ? ' · due ' + fmt(t.due) : ''}`, go: () => { S.ui.flash = t.id; goto('project-' + p.id); } }))],
+    ['Events', sorted().filter(e => hit(e.title, e.type, e.location, e.notes)).reverse()
+      .map(e => ({ icon: 'calendar', title: e.title, sub: `${fmt(e.date)}${e.start ? ' · ' + e.start : ''} · ${e.type}`, go: () => viewEvent(e.id) }))],
+    ['Files', S.folders.flatMap(f => f.files.filter(x => hit(x.name, f.name)).map(x => ({ x, f })))
+      .map(({ x, f }) => ({ icon: 'documents', title: x.name, sub: `File in ${f.name} · ${size(x.size)}`, go: () => { S.ui.folder = f.id; S.ui.flash = x.id; goto('documents'); } }))],
+    ['Messages', S.convs.flatMap(c => (c.msgs || []).filter(m => hit(m.text)).map(m => ({ c, m }))).reverse()
+      .map(({ c, m }) => ({ icon: 'messages', title: m.text.length > 90 ? m.text.slice(0, 90) + '…' : m.text, sub: `${c.name} · ${m.from === '__me__' ? 'you' : m.from} · ${fmt(m.at.slice(0, 10))}`, go: () => { S.ui.conv = c.id; goto('messages'); } }))]
+  ];
+  return groups.filter(([, l]) => l.length).map(([g, l]) => [g, l.slice(0, g === 'Messages' || g === 'Events' ? 4 : 5), l.length]);
+}
+function goto(hash) { if (location.hash.slice(1) === hash) render(); else location.hash = hash; }
+function searchResults() {
+  const q = $('#gq').value.trim(), box = $('#gres');
+  if (!q) { box.hidden = true; $('#gq').setAttribute('aria-expanded', 'false'); return; }
+  const groups = searchItems(q); gList = groups.flatMap(([, l]) => l);
+  if (gActive >= gList.length) gActive = gList.length - 1;
+  let i = 0;
+  box.innerHTML = groups.length ? groups.map(([g, l, n]) => `<div class="gsgroup"><b>${g}${n > l.length ? ` <small class="mute">${l.length} of ${n}</small>` : ''}</b>${l.map(x => { const k = i++;
+      return `<button type="button" role="option" id="gres-${k}" class="gsitem${k === gActive ? ' on' : ''}" aria-selected="${k === gActive}" data-act="searchPick" data-i="${k}" tabindex="-1">
+        ${x.av ? `<span class="av">${esc(ini(x.av))}</span>` : `<span class="gsicon">${svg(x.icon)}</span>`}<span class="grow"><span class="gst">${esc(x.title)}</span><small class="mute">${esc(x.sub)}</small></span></button>`; }).join('')}</div>`).join('')
+    + (groups.some(([, l, n]) => n > l.length) ? '<p class="note gsmore">Type more to narrow it down.</p>' : '')
+    : `<p class="gsnone">Nothing matches “${esc(q)}”.</p>`;
+  box.hidden = false; $('#gq').setAttribute('aria-expanded', 'true');
+  if (gList.length) $('#gq').setAttribute('aria-activedescendant', 'gres-' + gActive); else $('#gq').removeAttribute('aria-activedescendant');
+  $('#gres-' + gActive)?.scrollIntoView({ block: 'nearest' });
+}
+function pickResult(i) {
+  const x = gList[i]; if (!x) return;
+  const q = $('#gq'); q.value = ''; q.blur(); closeSearch(); $('#top').classList.remove('searching'); document.body.classList.remove('menu');
+  x.go();
+}
+function searchKeys(e) {
+  const n = gList.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { gActive = (gActive + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; searchResults(); } }
+  else if (e.key === 'Enter') { e.preventDefault(); if (!$('#gres').hidden) pickResult(gActive); }
+  else if (e.key === 'Escape') { e.preventDefault(); const q = $('#gq'); if (q.value) { q.value = ''; searchResults(); } else { q.blur(); closeSearch(); $('#top').classList.remove('searching'); } }
+}
+
 /* ---------- Picking hubs to invite (type to search, or open the list) ---------- */
 const plain = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); // "Kraków" matches "krakow"
 const hubCountText = n => n ? `${n} invited` : 'None invited';
@@ -1737,6 +1816,8 @@ const A = {
   viewEvent: d => viewEvent(d.id),
   editEvent: d => { dlg.close(); eventForm(d.id); },
   undo: d => restoreItem(d.id),
+  searchPick: d => pickResult(+d.i),
+  searchOpen: () => openSearch(),
   reloadApp: () => location.reload(),
   laterUpdate: () => $('#update')?.remove(), // asked again at the next check
   exportHub: d => exportHub(d.first),
@@ -1974,6 +2055,7 @@ const CHANGES = {
 /* ---------- Events ---------- */
 document.addEventListener('click', e => {
   if ($('#hubopts') && !$('#hubopts').hidden && !e.target.closest('.combo')) hubOptions(false); // clicked away from the hub list
+  if (!e.target.closest('.gsearch')) closeSearch(); // clicked away from search
   const a = e.target.closest('[data-act]');
   if (a) { e.preventDefault(); A[a.dataset.act]?.(a.dataset, e); return; }
   const g = e.target.closest('[data-go]');
@@ -1981,6 +2063,11 @@ document.addEventListener('click', e => {
   if (e.target.closest('#side a')) document.body.classList.remove('menu');
 });
 document.addEventListener('keydown', e => {
+  if (e.target.id === 'gq') return searchKeys(e);
+  // "/" or Ctrl+K (⌘K on a Mac) jumps to search, unless someone is typing
+  if (S.auth && $('#gq') && !dlg.open && ((e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]')) || (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)))) {
+    e.preventDefault(); openSearch(); return;
+  }
   if (e.target.id === 'ef-hubsearch') { // the hub picker: arrows move through the list, Enter picks, Escape closes it
     const box = $('#hubopts'), n = box.querySelectorAll('[data-act=hubPick]').length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (box.hidden) hubActive = -1; hubActive = n ? (hubActive + (e.key === 'ArrowDown' ? 1 : n - 1) + (hubActive < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n : -1; hubOptions(); }
@@ -1991,13 +2078,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('[data-go]')) location.hash = e.target.dataset.go;
   if (e.key === 'Escape') document.body.classList.remove('menu');
 });
-document.addEventListener('focusin', e => { if (e.target.id === 'ef-hubsearch') hubOptions(); });
+document.addEventListener('focusin', e => { if (e.target.id === 'ef-hubsearch') hubOptions(); if (e.target.id === 'gq' && e.target.value.trim()) searchResults(); });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.input) { S.ui[t.dataset.input] = t.value; render(); }
   if (t.form === dform && $('#tk-prev')) taskPreview();
   if (t.form === dform && $('.hubtz')) hubTimes();
   if (t.id === 'ef-hubsearch') { hubActive = t.value.trim() ? 0 : -1; hubOptions(); }
+  if (t.id === 'gq') { gActive = 0; searchResults(); }
   if (t.dataset.filter) { const q = t.value.toLowerCase(); document.querySelectorAll(t.dataset.filter + ' label').forEach(l => { l.hidden = !l.dataset.name.includes(q); }); }
   if (t.dataset.live) { S.hub.theme = { ...S.hub.theme, name: 'Custom', [t.dataset.live]: t.value }; applyTheme(); }
 });

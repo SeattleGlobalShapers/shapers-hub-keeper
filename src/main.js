@@ -119,6 +119,7 @@ function save(fn, done) {
     if (done) toast(done, undo);
   }).catch(err => {
     console.error(err);
+    reportProblem(`A change couldn’t be saved: ${err.message || err}`, err.stack || [err.code, err.details, err.hint].filter(Boolean).join(' · '));
     toast(`Couldn’t save that change (${err.message || 'connection problem'}). Showing what’s saved.`);
     return boot();
   });
@@ -889,6 +890,21 @@ function backupPanel() {
     <div class="bar" style="margin:0"><button class="btn ghost" data-act="backupNow"${b === null ? ' disabled' : ''}>Back up now</button>
       <button class="btn ghost" data-act="restoreHubForm"${b?.length ? '' : ' disabled'}>Restore a hub…</button></div></section>`;
 }
+// Problems people ran into, reported by the app and the functions. New ones are emailed to the admins.
+const PROBLEM_SOURCE = { app: 'In the app', google: 'Google Calendar and Gmail', files: 'File storage and backups' };
+function problemsPanel() {
+  const list = S.problems;
+  if (list === undefined) return '';
+  return `<section class="panel" style="grid-column:1/-1" id="problems"><h2>Problems${list?.length ? ` <small class="mute">${list.length}</small>` : ''}</h2>
+    ${list === null ? '<p class="note">Error alerts aren’t set up yet: run the database update for them (see the README).</p>'
+    : list.length ? `<p class="note" style="margin-bottom:10px">Things that went wrong for someone. Each new one is emailed to the global admins once; repeats are counted here. Copy the details to send to whoever fixes it, then mark it fixed. If it happens again, it comes back.</p>
+      <ul class="problist">${list.map(p => `<li><span class="grow"><b>${esc(p.message)}</b>
+        <small class="mute">${PROBLEM_SOURCE[p.source] || esc(p.source)}${p.page ? ` · ${p.source === 'app' ? 'page' : 'action'}: ${esc(p.page)}` : ''}${p.hubs?.name ? ` · ${esc(p.hubs.name)}` : ''} · ${p.count} time${p.count === 1 ? '' : 's'}, last ${when(p.last_seen)}</small></span>
+        <button class="btn ghost" data-act="copyProblem" data-id="${p.id}">Copy details</button>
+        <button class="btn ghost" data-act="fixProblem" data-id="${p.id}">Mark fixed</button></li>`).join('')}</ul>`
+    : '<p class="mute">No problems reported. New ones are emailed to the global admins within the hour.</p>'}</section>`;
+}
+
 const TABLE_NAMES = { hubs: ['hub’s details', 'hub’s details'], members: ['member', 'members'], projects: ['project', 'projects'], project_team: ['project team place', 'project team places'],
   project_history: ['project status change', 'project status changes'], tasks: ['task', 'tasks'], task_assignees: ['task assignment', 'task assignments'], folders: ['folder', 'folders'],
   files: ['file', 'files'], events: ['event', 'events'], event_people: ['attendance or invitation record', 'attendance and invitation records'], event_hubs: ['hub invitation', 'hub invitations'],
@@ -900,6 +916,7 @@ VIEWS.admin = () => `<div class="cols">
     ${S.pending.length ? `<div class="tablewrap"><table class="stack"><thead><tr><th>Hub</th><th>Location</th><th>Hub email</th><th>Requested</th><th><span class="mute">Decision</span></th></tr></thead><tbody>
     ${S.pending.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.city)}, ${esc(p.country)}</td><td>${esc(p.email)}</td><td>${fmt(p.date)}</td><td><span class="bar" style="margin:0;flex-wrap:nowrap"><button class="btn" data-act="approve" data-id="${p.id}">Approve</button><button class="btn ghost danger" data-act="decline" data-id="${p.id}">Decline</button></span></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="mute">No requests waiting.</p>'}</section>
+  ${problemsPanel()}
   ${backupPanel()}
   <section class="panel"><h2>Hubs on the platform</h2><p class="big">${S.approvedCount}<small>approved hubs</small></p></section>
   <section class="panel"><h2>Global admins</h2><div class="li"><span class="av">You</span><span class="t"><b>You</b><small>Can approve hubs and post announcements. Cannot see inside hubs’ data.</small></span></div>
@@ -1816,6 +1833,14 @@ const A = {
   viewEvent: d => viewEvent(d.id),
   editEvent: d => { dlg.close(); eventForm(d.id); },
   undo: d => restoreItem(d.id),
+  copyProblem: d => {
+    const p = S.problems.find(x => x.id === d.id);
+    const text = [`Hubkeeper problem: ${p.message}`, `Where: ${PROBLEM_SOURCE[p.source] || p.source}${p.page ? `, ${p.source === 'app' ? 'page' : 'action'} "${p.page}"` : ''}${p.hubs?.name ? `, ${p.hubs.name}` : ''}`,
+      `How often: ${p.count} time${p.count === 1 ? '' : 's'}, first ${new Date(p.first_seen).toISOString()}, last ${new Date(p.last_seen).toISOString()}`,
+      p.version ? `App version: ${p.version}` : '', p.browser ? `Browser: ${p.browser}` : '', p.detail ? `Details:\n${p.detail}` : ''].filter(Boolean).join('\n');
+    navigator.clipboard.writeText(text).then(() => toast('Details copied'), () => { open('Problem details', `<textarea readonly rows="14" style="width:100%;font:13px ui-monospace,monospace">${esc(text)}</textarea>`, { ok: 'Done' }); });
+  },
+  fixProblem: d => { S.problems = S.problems.filter(x => x.id !== d.id); render(); save(() => db.fixProblem(d.id), 'Marked fixed'); },
   searchPick: d => pickResult(+d.i),
   searchOpen: () => openSearch(),
   reloadApp: () => location.reload(),
@@ -2220,6 +2245,23 @@ async function checkVersion() {
       <button type="button" class="btn sm" data-act="reloadApp">Reload</button><button type="button" class="icon" data-act="laterUpdate" aria-label="Not now">×</button></div>`);
   } catch { /* offline: try again later */ }
 }
+/* ---------- Error alerts ----------
+   When something breaks for someone, tell the global admins (Global admin page, and an email). Only
+   what went wrong, the page, the app version and the browser are sent: never what anyone typed.
+   Being offline isn't a bug, and neither are browser extensions. */
+const reportedNow = new Set();
+function reportProblem(message, detail = '') {
+  message = String(message || '').replace(/^Uncaught (\w*Error: )?/, '').trim(); detail = String(detail || '');
+  if (!db.configured || !message || reportedNow.has(message) || reportedNow.size >= 20) return;
+  if (/^Script error\.?$|ResizeObserver loop|Failed to fetch|NetworkError|Load failed|network connection|connection problem|AbortError/i.test(message) || !navigator.onLine) return;
+  if (/(chrome|moz|safari(-web)?)-extension:/.test(detail)) return;
+  reportedNow.add(message);
+  const ua = navigator.userAgent, browser = `${/Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Other'}${/Mobile|Android|iPhone|iPad/.test(ua) ? ' (phone or tablet)' : ''} · ${ua.slice(0, 160)}`;
+  db.reportError({ message, detail: detail.slice(0, 4000), page: (S?.ui?.route || location.hash.slice(1) || 'start').split('-')[0], version: BUILD ? BUILD.split('/').pop().replace(/\.js$/, '') : 'dev', browser });
+}
+window.addEventListener('error', e => reportProblem(e.message, e.error?.stack || `${e.filename}:${e.lineno}:${e.colno}`));
+window.addEventListener('unhandledrejection', e => reportProblem(e.reason?.message || String(e.reason), e.reason?.stack || JSON.stringify(e.reason)));
+
 if (BUILD) {
   setInterval(checkVersion, 10 * 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });

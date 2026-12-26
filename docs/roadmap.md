@@ -16,7 +16,7 @@ Improvements agreed on 24 December 2026, most important first. Tick them off as 
 ## Trust and accounts
 - [ ] **8. Terms of use.** A terms page next to the privacy policy.
 - [ ] **9. Account deletion.** A hub can delete its own account and data.
-- [ ] **10. Error alerts.** Get an email when the app breaks for someone, with the details needed to fix it.
+- [x] **10. Error alerts.** Get an email when the app breaks for someone, with the details needed to fix it.
 
 ## Smaller touches
 - [ ] Unread badges on Messages in the sidebar.

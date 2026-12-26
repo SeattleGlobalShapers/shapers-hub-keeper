@@ -6,6 +6,8 @@
 //
 // Settings (Supabase > Edge Functions > Secrets): R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
 // R2_SECRET_ACCESS_KEY, R2_BUCKET. Optional: HUB_QUOTA_MB (space per hub, default 1000).
+// It also makes the nightly backup and sends error alerts: CRON_SECRET (same as the google function's),
+// and BREVO_API_KEY for the alert emails. Optional: ALERT_EMAIL, ALERT_FROM.
 // Deploy with "Verify JWT" off, like the google function: it checks sign-in itself.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -211,6 +213,38 @@ async function backup() {
   return { key, size: gz.length, counts };
 }
 
+/* ---------- Error alerts: email the global admins about new problems ----------
+   Sent through Brevo's email API (BREVO_API_KEY, a Brevo API key), from no-reply@hubkeeper.org
+   (ALERT_FROM to change it), to every global admin (ALERT_EMAIL to send somewhere else instead).
+   Each problem is emailed once; repeats only add to its count on the Global admin page. */
+const SOURCE_NAME: Record<string, string> = { app: 'In the app', google: 'Google Calendar and Gmail', files: 'File storage and backups' };
+async function alerts() {
+  const fresh = must(await db.from('error_reports').select('id, source, message, page, version, browser, count, first_seen, hubs(name)')
+    .eq('emailed', false).order('first_seen')) as any[];
+  if (!fresh.length) return { sent: 0 };
+  if (!env('BREVO_API_KEY')) return { sent: 0, skipped: 'BREVO_API_KEY isn’t set' };
+  const to = env('ALERT_EMAIL') ? env('ALERT_EMAIL').split(',').map(x => x.trim()).filter(Boolean)
+    : (must(await db.rpc('admin_emails')) as string[]);
+  if (!to.length) return { sent: 0, skipped: 'no global admins' };
+  const n = fresh.length, list = fresh.slice(0, 20).map((p, i) => [
+    `${i + 1}. ${p.message}`,
+    `   ${SOURCE_NAME[p.source] || p.source}${p.page ? ` · ${p.source === 'app' ? 'page' : 'action'}: ${p.page}` : ''}${p.hubs?.name ? ` · ${p.hubs.name}` : ''}`,
+    `   ${p.count} time${p.count === 1 ? '' : 's'} since ${new Date(p.first_seen).toUTCString()}${p.browser ? ` · ${p.browser.slice(0, 80)}` : ''}`
+  ].join('\n')).join('\n\n');
+  const text = `Hubkeeper ran into ${n === 1 ? 'a new problem' : `${n} new problems`}:\n\n${list}${n > 20 ? `\n\n…and ${n - 20} more.` : ''}\n\n` +
+    `See them all, copy the details or mark them fixed on the Global admin page: https://hubkeeper.org/#admin\n\n` +
+    `You get one email per new problem. Repeats are counted on the Global admin page, not emailed again.`;
+  const r = await fetch(env('BREVO_API_URL') || 'https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': env('BREVO_API_KEY'), 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: { name: 'Hubkeeper', email: env('ALERT_FROM') || 'no-reply@hubkeeper.org' }, to: to.map(email => ({ email })),
+      subject: `Hubkeeper: ${n === 1 ? 'a new problem' : `${n} new problems`}`, textContent: text })
+  });
+  if (!r.ok) throw new Problem(`Brevo didn’t send the alert (${r.status} ${(await r.text()).slice(0, 200)})`, 502);
+  must(await db.from('error_reports').update({ emailed: true }).in('id', fresh.map(p => p.id)));
+  return { sent: n, to: to.length };
+}
+
 /* ---------- Global admins: back up now, and bring back a hub's missing records ---------- */
 async function callerAdmin(req: Request) {
   const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -240,18 +274,34 @@ async function restoreHub(hubId: string, key: string) {
   return { ...res, filesGone: files.length - stored.length };
 }
 
+// Problems on our side (not the person's: a wrong file, no permission...) go to the Global admin page,
+// and the admins get an email about new ones
+async function reportError(err: unknown, action: string) {
+  const e = err as { message?: string; stack?: string; code?: string; details?: string };
+  const message = e?.message || String(err);
+  const detail = e?.stack || [e?.code, e?.details].filter(Boolean).join(' · ') || JSON.stringify(err);
+  try { await db.rpc('report_error', { p_source: 'files', p_message: message, p_detail: detail, p_page: action, p_version: '', p_browser: '' }); } catch { /* never let reporting break the reply */ }
+}
+
 Deno.serve(async req => {
+  let action = '';
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Not found' }, 404);
   try {
     if (!BUCKET || !env('R2_ACCESS_KEY_ID')) throw new Problem('File storage isn’t set up yet.', 503);
     const body = await req.json().catch(() => ({}));
+    action = String(body.action || '');
     if (body.action === 'shared') return reply(await sharedFile(String(body.token || ''), Boolean(body.download)));
     if (body.action === 'nightly') {
       const cron = req.headers.get('x-hubkeeper-cron');
       if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) throw new Problem('Not allowed.', 403);
       const purged = await purgeStorage();
       return reply({ purged, backup: await backup() });
+    }
+    if (body.action === 'alerts') {
+      const cron = req.headers.get('x-hubkeeper-cron');
+      if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) throw new Problem('Not allowed.', 403);
+      return reply(await alerts());
     }
     if (body.action === 'backupNow') { await callerAdmin(req); const b = await backup(); return reply({ size: b.size }); }
     if (body.action === 'restoreHub') { await callerAdmin(req); return reply(await restoreHub(String(body.hubId), String(body.key))); }
@@ -265,6 +315,7 @@ Deno.serve(async req => {
       default: throw new Problem('Unknown request.');
     }
   } catch (err) {
+    if (!(err instanceof Problem) || err.status >= 500) await reportError(err, action);
     if (err instanceof Problem) return reply({ error: err.message }, err.status);
     console.error(err);
     return reply({ error: 'Something went wrong with file storage. Try again in a minute.' }, 500);

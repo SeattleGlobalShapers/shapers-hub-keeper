@@ -59,6 +59,7 @@ Each hub's leadership team signs in with the hub's shared account and can:
 | Notification emails from the hub's Gmail, daily task reminders | Working once a hub connects Google |
 | File uploads (Cloudflare R2) | Working once R2 is set up (see "File storage" below) |
 | Project leads with their own sign-in | Working (see "Project leads" below) |
+| Error alerts (Problems on the Global admin page, emails to global admins) | Working once set up (see "Error alerts" below) |
 | Search across the app (header; Ctrl+K, ⌘K or /) | Working |
 | Download a hub's data as a spreadsheet (Account, Members and Attendance pages) | Working |
 | Recently deleted (Undo, and restore for 30 days) | Working once its database update is run (see "Recently deleted and backups" below) |
@@ -259,6 +260,30 @@ Setting it up:
 
 A full restore of everything (for example into a new Supabase project) is done by hand from a
 backup file: download it from the R2 bucket in Cloudflare.
+
+## Error alerts
+
+When something breaks for someone, Hubkeeper records it: crashes in the page, changes that couldn't
+be saved, and failures in the `google` and `files` functions. Each report has what went wrong, the
+page (never which member or project), the app version, the browser and the hub. Email addresses are
+blanked out, and nothing anyone typed is sent. Being offline and browser extensions aren't reported.
+The same problem is counted rather than recorded again, and at most 300 new problems a day are kept.
+
+The Global admin page lists them under **Problems**, with **Copy details** (everything needed to fix
+it) and **Mark fixed** (if it happens again, it comes back). Every hour at :17, if there's a new problem,
+the `files` function emails the global admins one list through Brevo's email API, from
+`no-reply@hubkeeper.org`. Each problem is emailed once.
+
+Setting it up:
+1. Run `supabase/migrations/20270101000000_error_reports.sql` in the SQL editor.
+2. Paste the new `supabase/functions/files/index.ts` into the `files` function and deploy it, and the
+   new `supabase/functions/google/index.ts` into the `google` function and deploy it.
+3. In Brevo: **SMTP & API > API Keys > Generate a new API key** (this is an API key, not the SMTP key
+   used for sign-in emails). Add it in Supabase > Edge Functions > Secrets as `BREVO_API_KEY`.
+   Optional: `ALERT_EMAIL` (comma-separated) to send alerts somewhere other than the global admins'
+   sign-in addresses, and `ALERT_FROM` for another sender on an authenticated domain.
+4. To try it, run `select public.report_error('app', 'Test alert, please ignore');` in the SQL
+   editor. It shows on the Global admin page straight away, and the email arrives at the next :17.
 
 ## Project leads
 

@@ -455,3 +455,10 @@ body.dropping #main{outline:3px dashed var(--accent);outline-offset:-8px}
   #top.searching .gsearch{flex:1}#top.searching .gsfield{display:flex}#top.searching .gsopen{display:none}
   #top.searching .gres:not([hidden]){display:block;position:fixed;left:12px;right:12px;top:64px;width:auto}
 }
+/* Problems on the Global admin page */
+.problist{list-style:none;margin:0;padding:0}
+.problist li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.problist li:first-child{border-top:0}
+.problist b{display:block;font-weight:600;word-break:break-word}.problist small{display:block}
+.problist .grow{min-width:min(100%,280px)}
+.problist .btn{padding:6px 14px;font-size:14px}

@@ -399,11 +399,22 @@ async function leadRecipients(hub: Hub, ids: string[]) {
   return ids.filter(id => ok.has(String(id)));
 }
 
+// Problems on our side (not the person's: a wrong file, no permission...) go to the Global admin page,
+// and the admins get an email about new ones
+async function reportError(err: unknown, action: string) {
+  const e = err as { message?: string; stack?: string; code?: string; details?: string };
+  const message = e?.message || String(err);
+  const detail = e?.stack || [e?.code, e?.details].filter(Boolean).join(' · ') || JSON.stringify(err);
+  try { await db.rpc('report_error', { p_source: 'google', p_message: message, p_detail: detail, p_page: action, p_version: '', p_browser: '' }); } catch { /* never let reporting break the reply */ }
+}
+
 Deno.serve(async req => {
+  let action = '';
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Not found' }, 404);
   try {
     const body = await req.json().catch(() => ({}));
+    action = String(body.action || '');
     const cron = req.headers.get('x-hubkeeper-cron');
     if (body.action === 'reminders') {
       if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) throw new Problem('Not allowed.', 403);
@@ -427,6 +438,7 @@ Deno.serve(async req => {
       default: throw new Problem('Unknown request.');
     }
   } catch (err) {
+    if (!(err instanceof Problem) || err.status >= 500) await reportError(err, action);
     if (err instanceof Problem) return reply({ error: err.message }, err.status);
     console.error(err);
     return reply({ error: 'Something went wrong talking to Google. Try again in a minute.' }, 500);

@@ -249,7 +249,13 @@ export async function loadAdmin() {
     sb.from('hubs').select('id,name,city,country,email,created_at').eq('status', 'pending').order('created_at'),
     sb.from('hubs').select('id', { count: 'exact', head: true }).eq('status', 'approved')
   ]);
-  const backups = await sb.from('backups').select('key, made_at, size').order('made_at', { ascending: false });
-  return { pending: must(pending).map(h => ({ ...h, date: h.created_at.slice(0, 10) })), approvedCount: approved.count ?? 0, backups: backups.error ? null : backups.data };
+  const [backups, problems] = await Promise.all([
+    sb.from('backups').select('key, made_at, size').order('made_at', { ascending: false }),
+    sb.from('error_reports').select('id, source, message, detail, page, version, browser, count, first_seen, last_seen, emailed, hubs(name)').order('last_seen', { ascending: false }).limit(100)
+  ]);
+  return { pending: must(pending).map(h => ({ ...h, date: h.created_at.slice(0, 10) })), approvedCount: approved.count ?? 0,
+    backups: backups.error ? null : backups.data, problems: problems.error ? null : problems.data };
 }
+export const reportError = r => sb.rpc('report_error', { p_source: 'app', p_message: r.message, p_detail: r.detail, p_page: r.page, p_version: r.version, p_browser: r.browser }).then(() => {}, () => {}); // sent now; a failed report is dropped
+export const fixProblem = id => sb.from('error_reports').delete().eq('id', id).then(must);
 export const reviewHub = (id, approve) => sb.rpc('review_hub', { p_hub: id, p_approve: approve }).then(must);
